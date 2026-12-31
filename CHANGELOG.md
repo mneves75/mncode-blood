@@ -2,6 +2,12 @@
 
 All notable changes to **mncode** are documented in this file.
 
+## [0.1.19-blood.1] - 2026-12-31
+
+- **Server streaming memory (`WireProjection.ts`):** copies streamed message `text-delta` chunks via UTF-16 `Buffer` in `makeLiveBodyDeduper` so earlier reply prefixes are released instead of pinned across chunks (isolated measurement: −122.52 MiB on long streamed replies; verified on Node 26.15 V8 and Bun 1.5.1 JSC).
+- **Streamed Markdown block memory (`markdownStreamBlocks.ts`):** detaches finished Markdown blocks when extending streaming checkpoints so V8 does not pin prior reply versions (isolated Chromium measurement: −66.1% / −121.3 MiB on 1,024-chunk replies and −125.35 MiB across 20 replies).
+- **macOS desktop physical-footprint harness (`scripts/metrics/desktop`):** repeatable isolated Replay A/A and A/B harness with Electron 44 `--type=gpu-process` detection, `--disable-backgrounding-occluded-windows`, control-spread noise floor, and a `controlAboveLimit` guard so synthetic runs where the baseline is already below 1,536 MiB cannot falsely claim the active-desktop 1.5 GiB target was reached.
+
 ## [0.1.18-pr.16076.121] - 2026-12-30
 
 - **[Balance delegated tasks](docs/user/remote-access.md#balance-delegated-tasks)** across linked machines that already have the same repository. Choose `auto` for one delegation or enable balancing under pressure in Maintenance. Specify the current machine to keep work on your local checkout.
