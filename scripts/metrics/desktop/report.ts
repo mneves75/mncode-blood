@@ -10,7 +10,7 @@ export const workload = {
   warmupMs: 10_000,
   seconds: 60,
   hz: 1,
-  scenario: "replay/bench-heavy+bench-stream/sidebar-enter/v1",
+  scenario: "replay/bench-heavy+bench-stream/sidebar-enter/v2",
 } as const;
 export const order = Array.from(
   { length: workload.threads },

@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import { expect, it } from "vite-plus/test";
 
+import { roleOf } from "./desktop-metrics.ts";
 import { compare, Metrics, order, summarize, workload } from "./report.ts";
 
 const mib = 1024 ** 2;
@@ -123,4 +124,22 @@ it("requires five alternating pairs beyond A/A noise, four strictly below 1536 M
   expect(compare(control, { ...below, runs: below.runs.toReversed() }, noise)).toBeNull();
   below.runs[2]!.electron = "43";
   expect(compare(control, below, noise)).toBeNull();
+});
+
+it("classifies Electron 44 unsuffixed GPU and renderer helpers via --type switch with name fallback", () => {
+  const node = "/usr/local/bin/node";
+  const server = "/app/Contents/Resources/bun-server/mncode-server";
+  const helper = "/app/Contents/Frameworks/mncode Helper.app/Contents/MacOS/mncode Helper";
+  expect(roleOf(helper, "mncode Helper", node, server, `${helper} --type=gpu-process`)).toBe("gpu");
+  expect(roleOf(helper, "mncode Helper", node, server, `${helper} --type=renderer`)).toBe(
+    "renderer",
+  );
+  expect(roleOf(helper, "mncode Helper", node, server, `${helper} --type=utility`)).toBe("helper");
+  expect(roleOf("/app/mncode Helper (GPU)", "mncode Helper (GPU)", node, server, "")).toBe("gpu");
+  expect(
+    roleOf("/app/mncode Helper (Renderer)", "mncode Helper (Renderer)", node, server, ""),
+  ).toBe("renderer");
+  expect(roleOf(server, "mncode-server", node, server, server)).toBe("bun");
+  expect(roleOf(node, "node", node, server, `${node} replay.js`)).toBe("replay");
+  expect(roleOf("/usr/bin/git", "git", node, server, "git status")).toBe("project");
 });

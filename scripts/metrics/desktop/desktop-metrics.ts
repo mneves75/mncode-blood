@@ -104,11 +104,20 @@ const artifact = Effect.fn("desktop.artifact")(function* (app: string) {
 });
 type App = Effect.Success<ReturnType<typeof artifact>>;
 
-function roleOf(file: string, name: string, node: string, server: string): Process["role"] {
+export function roleOf(
+  file: string,
+  name: string,
+  node: string,
+  server: string,
+  args: string,
+): Process["role"] {
   if (file === server) return "bun";
   if (file === node) return "replay";
-  if (name.endsWith("(GPU)")) return "gpu";
-  if (name.endsWith("(Renderer)")) return "renderer";
+  // Electron 44 launches the GPU helper from the unsuffixed "mncode Helper" bundle, so the
+  // "(GPU)" name is gone; the --type switch is the reliable discriminator.
+  const type = /--type=([\w-]+)/.exec(args)?.[1];
+  if (type === "gpu-process" || name.endsWith("(GPU)")) return "gpu";
+  if (type === "renderer" || name.endsWith("(Renderer)")) return "renderer";
   return /^(git|rg|zsh|bash|sh)$/.test(name) ? "project" : "helper";
 }
 
@@ -136,13 +145,18 @@ export const readTree = Effect.fn("desktop.readTree")(function* (
   );
   if (!processes.some((p) => p.pid === root))
     return yield* new MetricsError({ message: "Lost desktop process" });
-  const ps = yield* run("/bin/ps", [
-    "-ww",
-    "-p",
-    processes.map((p) => p.pid).join(","),
-    "-o",
-    "pid=,time=,comm=",
-  ]);
+  const pids = processes.map((p) => p.pid).join(",");
+  const ps = yield* run("/bin/ps", ["-ww", "-p", pids, "-o", "pid=,time=,comm="]);
+  const argsOut = yield* run("/bin/ps", ["-ww", "-p", pids, "-o", "pid=,args="]);
+  const argOf = new Map(
+    argsOut.stdout
+      .trim()
+      .split("\n")
+      .map((line) => {
+        const [, pid, args] = /^\s*(\d+)\s+(.+)$/.exec(line) ?? [];
+        return [Number(pid), args ?? ""];
+      }),
+  );
   const details = new Map(
     ps.stdout
       .trim()
@@ -166,7 +180,7 @@ export const readTree = Effect.fn("desktop.readTree")(function* (
     }
     const { file, cpuMs } = detail;
     const name = file.split("/").at(-1)!;
-    const role = pid === root ? "main" : roleOf(file, name, node, app.server);
+    const role = pid === root ? "main" : roleOf(file, name, node, app.server, argOf.get(pid) ?? "");
     rows.push({ pid, ppid, footprintBytes, startTimeMicros, name, role, cpuMs });
   }
   return rows;
@@ -307,15 +321,25 @@ export const measure = Effect.fn("desktop.measure")(
     const { home, base, env, node } = isolated;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const child = yield* spawner.spawn(
-      ChildProcess.make(app.executable, ["--use-mock-keychain", "--remote-debugging-port=0"], {
-        env,
-        cwd: home,
-        extendEnv: false,
-        stdin: "ignore",
-        stdout: "ignore",
-        stderr: "pipe",
-        forceKillAfter: "10 seconds",
-      }),
+      ChildProcess.make(
+        app.executable,
+        // The Mac often stays locked during measurements; without the switch Chromium stops
+        // compositing an occluded window and the session no longer reflects active use.
+        [
+          "--use-mock-keychain",
+          "--remote-debugging-port=0",
+          "--disable-backgrounding-occluded-windows",
+        ],
+        {
+          env,
+          cwd: home,
+          extendEnv: false,
+          stdin: "ignore",
+          stdout: "ignore",
+          stderr: "pipe",
+          forceKillAfter: "10 seconds",
+        },
+      ),
     );
     const endpoint = yield* Deferred.make<string>();
     yield* child.stderr.pipe(
