@@ -819,8 +819,9 @@ export function makeLiveBodyDeduper(): (
       if (item.target === "message") {
         const previous = messageText.get(item.id);
         if (previous !== undefined && previous.length === item.offset) {
-          // Each delta can be a slice of the entire reply so far. Copy its UTF-16 units
-          // before appending or the dedupe cache can pin every previous reply prefix.
+          // Each delta can be a slice of the entire reply so far. Copy its UTF-16 units via
+          // Buffer (concat+slice does not detach sliced strings in Bun/JSC) or the dedupe
+          // cache can pin every previous reply prefix.
           const chunk = Buffer.from(item.chunk, "utf16le").toString("utf16le");
           remember(messageText, item.id, previous + chunk);
         } else {

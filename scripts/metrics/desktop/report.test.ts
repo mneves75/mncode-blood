@@ -1,8 +1,7 @@
 import * as Schema from "effect/Schema";
 import { expect, it } from "vite-plus/test";
 
-import { roleOf } from "./desktop-metrics.ts";
-import { compare, Metrics, order, summarize, workload } from "./report.ts";
+import { compare, Metrics, order, roleOf, summarize, workload } from "./report.ts";
 
 const mib = 1024 ** 2;
 const valid = Schema.is(Metrics);
@@ -107,6 +106,10 @@ it("requires five alternating pairs beyond A/A noise, four strictly below 1536 M
   expect(compare(control, below, noise)?.activePass).toBe(true);
   const withinNoise = side(false, Array(5).fill(limit));
   expect(compare(withinNoise, below, noise)?.activePass).toBe(false);
+  const spreadControl = side(false, [1520 * mib, 1530 * mib, 1525 * mib, 1525 * mib, 1525 * mib]);
+  const withinSpread = side(true, Array(5).fill(1520 * mib));
+  expect(compare(spreadControl, withinSpread, noise)?.noiseMiB).toBe(10);
+  expect(compare(spreadControl, withinSpread, noise)?.activePass).toBe(false);
   const busy = side(true, Array(5).fill(limit - 1));
   busy.runs[0]!.machine.load1 = 10;
   expect(compare(control, busy, noise)?.activePass).toBe(false);
@@ -129,12 +132,20 @@ it("requires five alternating pairs beyond A/A noise, four strictly below 1536 M
 it("classifies Electron 44 unsuffixed GPU and renderer helpers via --type switch with name fallback", () => {
   const node = "/usr/local/bin/node";
   const server = "/app/Contents/Resources/bun-server/mncode-server";
+  const appRoot = "/app/Contents";
   const helper = "/app/Contents/Frameworks/mncode Helper.app/Contents/MacOS/mncode Helper";
-  expect(roleOf(helper, "mncode Helper", node, server, `${helper} --type=gpu-process`)).toBe("gpu");
-  expect(roleOf(helper, "mncode Helper", node, server, `${helper} --type=renderer`)).toBe(
+  expect(
+    roleOf(helper, "mncode Helper", node, server, `${helper} --type=gpu-process`, appRoot),
+  ).toBe("gpu");
+  expect(roleOf(helper, "mncode Helper", node, server, `${helper} --type=renderer`, appRoot)).toBe(
     "renderer",
   );
-  expect(roleOf(helper, "mncode Helper", node, server, `${helper} --type=utility`)).toBe("helper");
+  expect(roleOf(helper, "mncode Helper", node, server, `${helper} --type=utility`, appRoot)).toBe(
+    "helper",
+  );
+  expect(roleOf("/usr/bin/other", "other", node, server, "other --type=gpu-process", appRoot)).toBe(
+    "helper",
+  );
   expect(roleOf("/app/mncode Helper (GPU)", "mncode Helper (GPU)", node, server, "")).toBe("gpu");
   expect(
     roleOf("/app/mncode Helper (Renderer)", "mncode Helper (Renderer)", node, server, ""),

@@ -30,6 +30,7 @@ import {
   Metrics,
   order,
   type Process,
+  roleOf,
   Screen,
   type Session,
   compare,
@@ -95,6 +96,7 @@ const artifact = Effect.fn("desktop.artifact")(function* (app: string) {
     path.join(resources, "bun-server/client/index.html"),
   ]);
   return {
+    contents,
     executable,
     server,
     monitor,
@@ -104,25 +106,8 @@ const artifact = Effect.fn("desktop.artifact")(function* (app: string) {
 });
 type App = Effect.Success<ReturnType<typeof artifact>>;
 
-export function roleOf(
-  file: string,
-  name: string,
-  node: string,
-  server: string,
-  args: string,
-): Process["role"] {
-  if (file === server) return "bun";
-  if (file === node) return "replay";
-  // Electron 44 launches the GPU helper from the unsuffixed "mncode Helper" bundle, so the
-  // "(GPU)" name is gone; the --type switch is the reliable discriminator.
-  const type = /--type=([\w-]+)/.exec(args)?.[1];
-  if (type === "gpu-process" || name.endsWith("(GPU)")) return "gpu";
-  if (type === "renderer" || name.endsWith("(Renderer)")) return "renderer";
-  return /^(git|rg|zsh|bash|sh)$/.test(name) ? "project" : "helper";
-}
-
 export const readTree = Effect.fn("desktop.readTree")(function* (
-  app: Pick<App, "monitor" | "server">,
+  app: Pick<App, "contents" | "monitor" | "server">,
   root: number,
   node: string,
 ) {
@@ -180,7 +165,10 @@ export const readTree = Effect.fn("desktop.readTree")(function* (
     }
     const { file, cpuMs } = detail;
     const name = file.split("/").at(-1)!;
-    const role = pid === root ? "main" : roleOf(file, name, node, app.server, argOf.get(pid) ?? "");
+    const role =
+      pid === root
+        ? "main"
+        : roleOf(file, name, node, app.server, argOf.get(pid) ?? "", app.contents);
     rows.push({ pid, ppid, footprintBytes, startTimeMicros, name, role, cpuMs });
   }
   return rows;
@@ -487,6 +475,10 @@ const ab = Command.make(
       return yield* new MetricsError({
         message: "Run A/A first and supply its directory with --noise.",
       });
+    if (noise) {
+      yield* read(path.join(noise, "A.json"));
+      yield* read(path.join(noise, "B.json"));
+    }
     if (apps[0].electron !== apps[1].electron)
       return yield* new MetricsError({ message: "Electron versions differ." });
     const host = (yield* run("sysctl", [

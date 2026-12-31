@@ -242,6 +242,25 @@ function pairReport(a: Metrics, b: Metrics) {
   };
 }
 
+export function roleOf(
+  file: string,
+  name: string,
+  node: string,
+  server: string,
+  args: string,
+  appRoot?: string,
+): Process["role"] {
+  if (file === server) return "bun";
+  if (file === node) return "replay";
+  // Electron 44 launches the GPU helper from the unsuffixed "mncode Helper" bundle, so the
+  // "(GPU)" name is gone; the --type switch is the reliable discriminator for bundle binaries.
+  const inBundle = !appRoot || file.startsWith(appRoot + "/");
+  const type = inBundle ? /--type=([\w-]+)/.exec(args)?.[1] : undefined;
+  if (type === "gpu-process" || name.endsWith("(GPU)")) return "gpu";
+  if (type === "renderer" || name.endsWith("(Renderer)")) return "renderer";
+  return /^(git|rg|zsh|bash|sh)$/.test(name) ? "project" : "helper";
+}
+
 export function compare(a: Metrics, b: Metrics, noise?: readonly [Metrics, Metrics]) {
   const result = pairReport(a, b);
   if (!result) return null;
@@ -250,7 +269,12 @@ export function compare(a: Metrics, b: Metrics, noise?: readonly [Metrics, Metri
   )
     ? pairReport(...noise)
     : null;
-  const noiseMiB = calibration?.quiet ? Math.abs(calibration.deltaMiB) : null;
+  const controlMedians = result.control.runs.map((r) => r.footprintMiB.median);
+  const controlSpreadMiB =
+    controlMedians.length > 1 ? Math.max(...controlMedians) - Math.min(...controlMedians) : 0;
+  const noiseMiB = calibration?.quiet
+    ? Math.max(Math.abs(calibration.deltaMiB), controlSpreadMiB)
+    : null;
   return {
     ...result,
     noiseMiB,
