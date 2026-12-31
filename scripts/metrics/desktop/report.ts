@@ -88,6 +88,7 @@ export const Metrics = Schema.Struct({
 export type Metrics = typeof Metrics.Type;
 
 const mib = 1024 ** 2;
+const limitMiB = 1536;
 const describe = (values: number[]) => ({
   median: median(values)!,
   p95: percentile(values, 95)!,
@@ -220,7 +221,7 @@ function pairReport(a: Metrics, b: Metrics) {
     return {
       runs,
       medianMiB: median(medians),
-      below: medians.filter((n) => n < 1536).length,
+      below: medians.filter((n) => n < limitMiB).length,
       switchMs: describe(side.runs.flatMap((run) => run.switches.map((s) => s.ms))),
       warnings: loadWarnings(side.build.t3codeCommitHash, {
         meta: { cpus: side.cpus },
@@ -275,16 +276,20 @@ export function compare(a: Metrics, b: Metrics, noise?: readonly [Metrics, Metri
   const noiseMiB = calibration?.quiet
     ? Math.max(Math.abs(calibration.deltaMiB), controlSpreadMiB)
     : null;
+  // A control already under the limit means this load never needed the reduction being credited.
+  const controlAboveLimit = result.control.medianMiB! >= limitMiB;
   return {
     ...result,
     noiseMiB,
+    controlAboveLimit,
     activePass:
       result.mode === "A/B" &&
+      controlAboveLimit &&
       result.quiet &&
       noiseMiB !== null &&
       result.deltaMiB < -noiseMiB &&
       result.p95Ratio <= 1.05 &&
       result.candidate.below >= 4 &&
-      result.candidate.medianMiB! < 1536,
+      result.candidate.medianMiB! < limitMiB,
   };
 }

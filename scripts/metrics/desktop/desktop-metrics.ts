@@ -459,7 +459,11 @@ const report = Effect.fn("desktop.report")(function* (a: Metrics, b: Metrics, di
     });
   yield* Console.log(encode(result));
   if (result.mode === "A/B" && !result.activePass)
-    return yield* new MetricsError({ message: "Active workload not accepted" });
+    return yield* new MetricsError({
+      message: result.controlAboveLimit
+        ? "Active workload not accepted"
+        : "The control is already below 1536 MiB, so this workload cannot show the target was reached.",
+    });
 });
 
 const ab = Command.make(
@@ -529,7 +533,7 @@ if (import.meta.main) {
   Command.run(
     Command.make("desktop-metrics").pipe(
       Command.withDescription(
-        "macOS active window only: 20 seeded Replay threads (4 streaming, 1 long), 10 s warmup, then 20 sidebar switches over 60 s. Each second sums physical footprint of the app tree excluding Replay and project processes. Latency ends at the selected timeline row. A/A measures noise only. A/B requires 4 of 5 medians and the median of medians below 1536 MiB, a reduction beyond A/A noise, and switch p95 within +5%. Panels, resume and idle expiry require separate checks.",
+        "macOS active window only: 20 seeded Replay threads (4 streaming, 1 long), 10 s warmup, then 20 sidebar switches over 60 s. Each second sums physical footprint of the app tree excluding Replay and project processes. Latency ends at the selected timeline row. A/A measures noise only. A/B requires a control at or above 1536 MiB, 4 of 5 medians and the median of medians below 1536 MiB, a reduction beyond A/A noise, and switch p95 within +5%. Panels, resume and idle expiry require separate checks.",
       ),
       Command.withSubcommands([ab, compareCommand]),
     ),

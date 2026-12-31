@@ -104,10 +104,16 @@ it("requires five alternating pairs beyond A/A noise, four strictly below 1536 M
   ] as const;
   const below = side(true, [limit, limit - 1, limit - 1, limit - 1, limit - 1], 105);
   expect(compare(control, below, noise)?.activePass).toBe(true);
+  const alreadyBelow = side(false, Array(5).fill(991 * mib));
+  const improved = side(true, Array(5).fill(880 * mib));
+  expect(compare(alreadyBelow, improved, noise)).toMatchObject({
+    controlAboveLimit: false,
+    activePass: false,
+  });
   const withinNoise = side(false, Array(5).fill(limit));
   expect(compare(withinNoise, below, noise)?.activePass).toBe(false);
-  const spreadControl = side(false, [1520 * mib, 1530 * mib, 1525 * mib, 1525 * mib, 1525 * mib]);
-  const withinSpread = side(true, Array(5).fill(1520 * mib));
+  const spreadControl = side(false, [1540 * mib, 1550 * mib, 1545 * mib, 1545 * mib, 1545 * mib]);
+  const withinSpread = side(true, Array(5).fill(1535 * mib));
   expect(compare(spreadControl, withinSpread, noise)?.noiseMiB).toBe(10);
   expect(compare(spreadControl, withinSpread, noise)?.activePass).toBe(false);
   const busy = side(true, Array(5).fill(limit - 1));
