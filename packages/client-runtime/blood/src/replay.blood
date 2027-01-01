@@ -1,0 +1,42 @@
+namespace replay
+
+// Replay permits one outstanding command. An interrupted turn can be resumed from
+// its committed cursor. A cancelled or completed turn can never accept late events.
+@export("mn_transition")
+pub fn transition(state: i32, cursor: u32, sequence: u32, event: i32) -> i32 {
+    if cursor != sequence { return -1 }
+    match (state, event) {
+        (1, 1) => 1
+        (1, 2) => 2
+        (2, 3) => 1
+        (1, 4) => 3
+        (1, 5) | (2, 5) => 4
+        _ => -1
+    }
+}
+// Return one plus the UTF-16 offset after the last settled SGR reset.
+// -1 means full folding is required. 0 is reserved for a trap.
+@export("mn_scan_log")
+pub fn scan_log(s: [u16]) -> i32 {
+    let reset: i32 = 1
+    let settled: i32 = 1
+    loop (i: u64 = 0) {
+        if i >= s.len() { break settled }
+        let c = s[i]
+        if c == 10 { settled = reset }
+        if c == 27 {
+            if i + 2 >= s.len() || s[i+1] != 91 { return -1 }
+            let end = loop (j: u64 = i + 2) {
+                if j >= s.len() { return -1 }
+                let p = s[j]
+                if p == 109 { break j }
+                if p < 48 || p > 59 { return -1 }
+                continue(j + 1)
+            }
+            if end == i + 3 && s[i+2] == 48 { reset = (end+2).to_i32() }
+            continue(end + 1)
+        }
+        if c == 127 || (c < 32 && c != 9 && c != 10) { return -1 }
+        continue(i + 1)
+    }
+}

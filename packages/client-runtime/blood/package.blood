@@ -1,0 +1,5 @@
+Package {
+    name: "replay"
+    caps: []
+    ffi: Ffi { symbols: ["mn_decode", "mn_history", "mn_transition", "mn_scan_log"] }
+}
