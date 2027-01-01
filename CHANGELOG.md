@@ -2,10 +2,15 @@
 
 All notable changes to **mncode** are documented in this file.
 
+## [0.1.19-blood.2] - 2027-01-01
+
+- **Streamed Markdown active-tail detachment (`markdownStreamBlocks.ts`, `f7478072c74`):** detaches the active block still being streamed in addition to finished blocks so mounted elements and the parse cache do not pin earlier copies of the full reply in V8 (full web app dev build, 131,072-char / 1,024-block reply: live heap `279.8 → 151.8 MiB` while open, `278.8 → 150.9 MiB` closed, physical footprint `~−71 to −76 MiB` without forced GC; shorter ordinary replies save far less — `~0.3 MiB` at 8,000 chars and `~4.6 MiB` at 32,000 chars).
+- **macOS desktop RAM harness `floating-preview` profile (`scripts/metrics/desktop`, `4f73466d9e1`):** adds deterministic local HTTP floating-preview + native PiP workload (`--profile active|floating-preview`), repeatable sidebar expansion, and parallel `/bin/ps` tree reads; the active-desktop 1.5 GiB target remains open (unoptimized `.121` measured `1,108.54 MiB` under `floating-preview`, below `controlAboveLimit`).
+
 ## [0.1.19-blood.1] - 2026-12-31
 
 - **Server streaming memory (`WireProjection.ts`):** copies streamed message `text-delta` chunks via UTF-16 `Buffer` in `makeLiveBodyDeduper` so earlier reply prefixes are released instead of pinned across chunks (isolated measurement: −122.52 MiB on long streamed replies; verified on Node 26.15 V8 and Bun 1.5.1 JSC).
-- **Streamed Markdown block memory (`markdownStreamBlocks.ts`):** detaches finished Markdown blocks when extending streaming checkpoints so V8 does not pin prior reply versions (isolated Chromium measurement: −66.1% / −121.3 MiB on 1,024-chunk replies and −125.35 MiB across 20 replies).
+- **Streamed Markdown block memory (`markdownStreamBlocks.ts`):** `e63e71ed93f` detaches finished Markdown blocks when extending streaming checkpoints (`−66.1%` / `−121.3 MiB` on 1,024-chunk replies in an isolated splitter test only). On its own this commit had no measurable effect in the full web app because the active tail slice still kept earlier reply versions alive; the full fix (`f7478072c74`) ships in `v0.1.19-blood.2`.
 - **macOS desktop physical-footprint harness (`scripts/metrics/desktop`):** repeatable isolated Replay A/A and A/B harness with Electron 44 `--type=gpu-process` detection, `--disable-backgrounding-occluded-windows`, control-spread noise floor, and a `controlAboveLimit` guard so synthetic runs where the baseline is already below 1,536 MiB cannot falsely claim the active-desktop 1.5 GiB target was reached.
 
 ## [0.1.18-pr.16076.121] - 2026-12-30
