@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { MachineState, loadWarnings, median, percentile } from "../core/report.ts";
 
-export const workload = {
+const baseWorkload = {
   seed: 1536,
   threads: 20,
   streaming: 4,
@@ -10,8 +10,19 @@ export const workload = {
   warmupMs: 10_000,
   seconds: 60,
   hz: 1,
-  scenario: "replay/bench-heavy+bench-stream/sidebar-enter/v2",
 } as const;
+export const workloads = {
+  active: {
+    ...baseWorkload,
+    scenario: "replay/bench-heavy+bench-stream/sidebar-enter/v2",
+  },
+  "floating-preview": {
+    ...baseWorkload,
+    scenario: "replay/bench-heavy+bench-stream/floating-preview-pip/v1",
+  },
+} as const;
+export type WorkloadProfile = keyof typeof workloads;
+export const workload = workloads.active;
 export const order = Array.from(
   { length: workload.threads },
   (_, i) => (workload.seed + i * 7) % workload.threads,
@@ -71,8 +82,9 @@ export const Metrics = Schema.Struct({
     warmupMs: Schema.Literal(workload.warmupMs),
     seconds: Schema.Literal(workload.seconds),
     hz: Schema.Literal(workload.hz),
-    scenario: Schema.Literal(workload.scenario),
+    scenario: Schema.Literals([workloads.active.scenario, workloads["floating-preview"].scenario]),
   }),
+  previewHash: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
   host: Schema.NonEmptyString,
   cpus: positive,
   node: Schema.NonEmptyString,
@@ -95,7 +107,14 @@ const describe = (values: number[]) => ({
   peak: Math.max(...values),
 });
 
-function completeTree(rows: readonly Process[], root: number) {
+type Scenario = Metrics["workload"]["scenario"];
+// CDP reports the main window, the preview <webview>, and the native PiP BrowserWindow as 3 pages.
+const scenarioSpec = (scenario: Scenario) =>
+  scenario === workloads["floating-preview"].scenario
+    ? ({ windows: 3, minRenderers: 3, requiresPreviewHash: true } as const)
+    : ({ windows: 1, minRenderers: 1, requiresPreviewHash: false } as const);
+
+function completeTree(rows: readonly Process[], root: number, minRenderers = 1) {
   const names = new Map(rows.map((p) => [p.pid, p]));
   if (names.size !== rows.length || names.get(root)?.role !== "main") return false;
   for (const p of rows) {
@@ -107,7 +126,7 @@ function completeTree(rows: readonly Process[], root: number) {
   return (
     count("main") === 1 &&
     count("bun") === 1 &&
-    count("renderer") > 0 &&
+    count("renderer") >= minRenderers &&
     count("gpu") > 0 &&
     count("helper") > 0 &&
     count("replay") >= workload.streaming
@@ -124,7 +143,8 @@ const identities = (ps: readonly Process[]) =>
     .sort()
     .join("|");
 
-export function summarize(run: Session) {
+export function summarize(run: Session, scenario: Scenario = workload.scenario) {
+  const spec = scenarioSpec(scenario);
   const { samples, switches } = run;
   if (
     samples.length !== workload.seconds + 1 ||
@@ -145,14 +165,18 @@ export function summarize(run: Session) {
     return null;
   const first = samples[0]!;
   const last = samples.at(-1)!;
-  if (!completeTree(first.processes, run.root) || last.atMs < workload.seconds * 1000) return null;
+  if (
+    !completeTree(first.processes, run.root, spec.minRenderers) ||
+    last.atMs < workload.seconds * 1000
+  )
+    return null;
   const expected = identities(first.processes);
   const cpu = (s: typeof first) =>
     s.processes.reduce((sum, p) => sum + (included(p) ? p.cpuMs : 0), 0);
   for (const [i, s] of samples.entries()) {
     if (
       Math.abs(s.atMs - i * 1000) > 250 ||
-      s.windows !== 1 ||
+      s.windows !== spec.windows ||
       JSON.stringify(s.screen) !== JSON.stringify(first.screen) ||
       identities(s.processes) !== expected ||
       total(s.processes) !== s.footprintBytes ||
@@ -189,6 +213,8 @@ function sameSetup(a: Metrics, b: Metrics) {
       .sort()
       .join(",");
   return (
+    a.workload.scenario === b.workload.scenario &&
+    (a.previewHash ?? "") === (b.previewHash ?? "") &&
     a.host === b.host &&
     a.cpus === b.cpus &&
     a.node === b.node &&
@@ -206,7 +232,17 @@ function sameSetup(a: Metrics, b: Metrics) {
 function pairReport(a: Metrics, b: Metrics) {
   const aa = a.build.digest === b.build.digest;
   const pairs = aa ? 1 : 5;
-  if (a.runs.length !== pairs || b.runs.length !== pairs || !sameSetup(a, a) || !sameSetup(a, b))
+  const spec = scenarioSpec(a.workload.scenario);
+  const hashValid = (side: Metrics) =>
+    spec.requiresPreviewHash ? side.previewHash !== undefined : side.previewHash === undefined;
+  if (
+    a.runs.length !== pairs ||
+    b.runs.length !== pairs ||
+    !hashValid(a) ||
+    !hashValid(b) ||
+    !sameSetup(a, a) ||
+    !sameSetup(a, b)
+  )
     return null;
   let previous = 0;
   for (let i = 0; i < pairs; i++) {
@@ -216,7 +252,9 @@ function pairReport(a: Metrics, b: Metrics) {
     }
   }
   const sides = [a, b].map((side) => {
-    const runs = side.runs.map(summarize).filter((r) => r !== null);
+    const runs = side.runs
+      .map((run) => summarize(run, side.workload.scenario))
+      .filter((r) => r !== null);
     const medians = runs.map((r) => r.footprintMiB.median);
     return {
       runs,

@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import { expect, it } from "vite-plus/test";
 
-import { compare, Metrics, order, roleOf, summarize, workload } from "./report.ts";
+import { compare, Metrics, order, roleOf, summarize, workload, workloads } from "./report.ts";
 
 const mib = 1024 ** 2;
 const valid = Schema.is(Metrics);
@@ -159,4 +159,94 @@ it("classifies Electron 44 unsuffixed GPU and renderer helpers via --type switch
   expect(roleOf(server, "mncode-server", node, server, server)).toBe("bun");
   expect(roleOf(node, "node", node, server, `${node} replay.js`)).toBe("replay");
   expect(roleOf("/usr/bin/git", "git", node, server, "git status")).toBe("project");
+});
+
+it("validates floating-preview sessions with three windows, three renderers, and matching preview hashes", () => {
+  const pipRoles = [
+    "main",
+    "gpu",
+    "renderer",
+    "renderer",
+    "renderer",
+    "bun",
+    "helper",
+    "replay",
+    "replay",
+    "replay",
+    "replay",
+    "project",
+  ] as const;
+  const twoRendererRoles = pipRoles.filter((_, i) => i !== 4);
+  const previewHash = "f".repeat(64);
+  const pipSession = (
+    start: number,
+    bytes: number,
+    windows = 3,
+    psRoles: readonly (typeof roles)[number][] = pipRoles,
+  ) => ({
+    ...session(start, bytes),
+    samples: Array.from({ length: 61 }, (_, i) => ({
+      atMs: i * 1000,
+      screen,
+      windows,
+      footprintBytes: bytes,
+      processes: psRoles.map((role, j) => ({
+        pid: j + 1,
+        ppid: j ? 1 : 0,
+        name: role,
+        role,
+        startTimeMicros: 50 + j,
+        cpuMs: i * 10,
+        footprintBytes:
+          j === 0
+            ? bytes - (psRoles.filter((r) => r !== "replay" && r !== "project").length - 1) * mib
+            : mib,
+      })),
+    })),
+  });
+  const pipSide = (
+    candidate: boolean,
+    bytes: number[],
+    hash: string | undefined = previewHash,
+    windows = 3,
+    psRoles: readonly (typeof roles)[number][] = pipRoles,
+  ) => ({
+    ...side(candidate, bytes),
+    workload: workloads["floating-preview"],
+    ...(hash === undefined ? {} : { previewHash: hash }),
+    runs: bytes.map((n, i) =>
+      pipSession(2 * i + Number(candidate !== (i % 2 === 1)), n, windows, psRoles),
+    ),
+  });
+  const limit = 1536 * mib;
+  const control = pipSide(false, Array(5).fill(1800 * mib));
+  const candidate = pipSide(true, [limit, limit - 1, limit - 1, limit - 1, limit - 1]);
+  const noise = [
+    pipSide(false, [1800 * mib]),
+    { ...pipSide(false, [1801 * mib]), runs: [pipSession(1, 1801 * mib)] },
+  ] as const;
+  expect(valid(control)).toBe(true);
+  expect(summarize(control.runs[0]!, workloads["floating-preview"].scenario)).not.toBeNull();
+  expect(compare(control, candidate, noise)?.activePass).toBe(true);
+  // Missing a page (e.g. closed PiP window or detached webview) breaks floating-preview.
+  const closedPip = pipSide(false, [1800 * mib], previewHash, 2);
+  expect(summarize(closedPip.runs[0]!, workloads["floating-preview"].scenario)).toBeNull();
+  // Fewer than three renderers breaks floating-preview.
+  const twoRenderers = pipSide(false, [1800 * mib], previewHash, 3, twoRendererRoles);
+  expect(summarize(twoRenderers.runs[0]!, workloads["floating-preview"].scenario)).toBeNull();
+  // Missing or mismatched previewHash fails comparison.
+  expect(
+    compare(pipSide(false, [1800 * mib], undefined), pipSide(true, [1800 * mib], undefined)),
+  ).toBeNull();
+  expect(
+    compare(control, pipSide(true, Array(5).fill(limit - 1), "e".repeat(64)), noise),
+  ).toBeNull();
+  // Mixing active and floating-preview (directly or as --noise) fails comparison.
+  const activeNoise = [
+    side(false, [1800 * mib]),
+    { ...side(false, [1801 * mib]), runs: [session(1, 1801 * mib)] },
+  ] as const;
+  expect(compare(side(false, Array(5).fill(1800 * mib)), candidate, noise)).toBeNull();
+  expect(compare(control, candidate, activeNoise)?.activePass).toBe(false);
+  expect(compare(control, candidate, activeNoise)?.noiseMiB).toBeNull();
 });
