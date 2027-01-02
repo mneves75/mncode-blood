@@ -207,13 +207,13 @@ it("validates floating-preview sessions with three windows, three renderers, and
   const pipSide = (
     candidate: boolean,
     bytes: number[],
-    hash: string | undefined = previewHash,
+    hash: string | null = previewHash,
     windows = 3,
     psRoles: readonly (typeof roles)[number][] = pipRoles,
   ) => ({
     ...side(candidate, bytes),
     workload: workloads["floating-preview"],
-    ...(hash === undefined ? {} : { previewHash: hash }),
+    ...(hash === null ? {} : { previewHash: hash }),
     runs: bytes.map((n, i) =>
       pipSession(2 * i + Number(candidate !== (i % 2 === 1)), n, windows, psRoles),
     ),
@@ -236,7 +236,11 @@ it("validates floating-preview sessions with three windows, three renderers, and
   expect(summarize(twoRenderers.runs[0]!, workloads["floating-preview"].scenario)).toBeNull();
   // Missing or mismatched previewHash fails comparison.
   expect(
-    compare(pipSide(false, [1800 * mib], undefined), pipSide(true, [1800 * mib], undefined)),
+    compare(
+      pipSide(false, Array(5).fill(1800 * mib), null),
+      pipSide(true, Array(5).fill(limit - 1), null),
+      noise,
+    ),
   ).toBeNull();
   expect(
     compare(control, pipSide(true, Array(5).fill(limit - 1), "e".repeat(64)), noise),
