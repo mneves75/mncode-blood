@@ -2,6 +2,11 @@
 
 All notable changes to **mncode** are documented in this file.
 
+## [0.1.19-blood.3] - 2027-01-01
+
+- **Full parity with `mncode` `v0.1.18-pr.16076.123` (`19ea6ffd158`):** merges all 633 commits from `mneves75/mncode` `.122` and `.123` into `mncode-blood`, including upstream T3 Code changes through `48bdf819261`, `ws@8.23.4` / `ws@7.5.16` / `js-yaml@4.3.3` security updates, the `ws` small compressed message copy fix, the `CdpRelay` preview fix, the Bun SQLite worker transaction fix (PR #56), Claude blocked-call warning preservation, and iOS `2.6.8` fixes.
+- **Preserves `mncode-blood` memory & native prototype work:** keeps the server streaming prefix detachment (`WireProjection.ts`, compiled Bun AOT `172.2 → 38.5 MiB` at 256 KB on the `.122`+ upstream tree), streamed Markdown active-tail detachment (`markdownStreamBlocks.ts`), the macOS desktop RAM harness (`scripts/metrics/desktop`), and the standalone native Blood + SwiftUI Replay prototype (`native/blood-replay/`, `packages/client-runtime/blood/`).
+
 ## [0.1.19-blood.2] - 2027-01-01
 
 - **Streamed Markdown active-tail detachment (`markdownStreamBlocks.ts`, `f7478072c74`):** detaches the active block still being streamed in addition to finished blocks so mounted elements and the parse cache do not pin earlier copies of the full reply in V8 (full web app dev build, 131,072-char / 1,024-block reply: live heap `279.8 → 151.8 MiB` while open, `278.8 → 150.9 MiB` closed, physical footprint `~−71 to −76 MiB` without forced GC; shorter ordinary replies save far less — `~0.3 MiB` at 8,000 chars and `~4.6 MiB` at 32,000 chars).
@@ -9,9 +14,32 @@ All notable changes to **mncode** are documented in this file.
 
 ## [0.1.19-blood.1] - 2026-12-31
 
-- **Server streaming memory (`WireProjection.ts`):** copies streamed message `text-delta` chunks via UTF-16 `Buffer` in `makeLiveBodyDeduper` so earlier reply prefixes are released instead of pinned across chunks (isolated measurement: −122.52 MiB on long streamed replies; verified on Node 26.15 V8 and Bun 1.5.1 JSC).
+- **Server streaming memory (`WireProjection.ts`):** copies streamed message `text-delta` chunks via UTF-16 `Buffer` in `makeLiveBodyDeduper` so earlier reply prefixes are released instead of pinned across chunks (compiled Bun AOT isolated streaming benchmark: `335.6 → 80.9 MiB` at 256 KB on the `.121` base).
 - **Streamed Markdown block memory (`markdownStreamBlocks.ts`):** `e63e71ed93f` detaches finished Markdown blocks when extending streaming checkpoints (`−66.1%` / `−121.3 MiB` on 1,024-chunk replies in an isolated splitter test only). On its own this commit had no measurable effect in the full web app because the active tail slice still kept earlier reply versions alive; the full fix (`f7478072c74`) ships in `v0.1.19-blood.2`.
 - **macOS desktop physical-footprint harness (`scripts/metrics/desktop`):** repeatable isolated Replay A/A and A/B harness with Electron 44 `--type=gpu-process` detection, `--disable-backgrounding-occluded-windows`, control-spread noise floor, and a `controlAboveLimit` guard so synthetic runs where the baseline is already below 1,536 MiB cannot falsely claim the active-desktop 1.5 GiB target was reached.
+
+## [0.1.18-pr.16076.123] - 2027-01-01
+
+- **Long chats:** very long replies no longer keep earlier copies of the reply in memory while they stream. On a development build of the web app with a 131,072-character reply arriving in 1,024 blocks, live memory fell from `279.8 MiB` to `151.8 MiB` while open (`278.8 → 150.9 MiB` closed) and physical footprint dropped about `71–76 MiB`; shorter replies save far less (`~0.3 MiB` at 8,000 characters, `~4.6 MiB` at 32,000).
+
+No database migrations compared to `.122`; rolling back to `.122` keeps your existing database intact.
+
+## [0.1.18-pr.16076.122] - 2026-12-31
+
+Includes everything T3 Code changed up to `48bdf819261`.
+
+- **Large repositories:** saving a checkpoint no longer spends seconds checking ignored files, and moving a thread to another machine packs many small files faster.
+- **Long chats:** very long replies take less work for the server while they stream. Finding text again in the same thread, showing tool updates and opening the model picker take less work.
+- **Skills during a turn:** stop the current turn to send a queued skill right away.
+- **Command palette:** copy the highlighted thread without opening it. Search results stay in place once you touch them.
+- **Find in a chat:** the list holds still while a reply streams, offers **Scroll to end**, and follows the reply again when you close Find.
+- **Settings:** click the version to open its release on GitHub. Some options moved out of Labs to the pages they belong to, such as fast worktree checkout under Worktrees.
+- **Phones and tablets:** add, edit and remove your own themes, stop a thread's dev server from the terminal menu, and reconnect over the local network while the internet is down. Several crashes on iPhone, iPad and Android are fixed.
+- **Usage limits:** threads that wait for a limit to reset no longer get stuck or retry when they should not.
+- **Antigravity:** its threads share one process, so several open at once use less memory.
+- **Connections:** a malformed compressed message can no longer crash the server, small ones no longer hold far more memory than their size, and one over the size limit stops using CPU right away.
+- **mncode 2.6.8 for iPhone and iPad** carries the same changes.
+- **mncode 2.6.7 for iPhone and iPad:** brings the iOS app level with `.121`. It adds shell code blocks you can run from a chat, the OpenKodo provider, a page per machine in Environments and clearer errors when an action fails. It keeps the steadier buttons and Undo notice from PR #50.
 
 ## [0.1.18-pr.16076.121] - 2026-12-30
 
