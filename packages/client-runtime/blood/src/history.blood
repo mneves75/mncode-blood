@@ -1,0 +1,37 @@
+namespace replay
+
+priv fn boundary(item: std.json.Cursor) -> bool fails { std.json.Bad } {
+    let kind = item.field("type")?.as_str()?
+    if kind == "notification" { return true }
+    if kind != "user_message" { return false }
+    let intent = item.str_or("inputIntent", "")?
+    (intent != "steer" && intent != "promoted_queued_to_steer") ||
+        item.str_or("createdBy", "")? == "user"
+}
+
+// Input is the exact UTF-8 encoding of JSON.stringify(page.items). Count UTF-16
+// units in that serialized form, not in the decoded message text.
+priv fn continuation(data: [u8], earlier: bool, items: u32, units: u32) -> i32 fails { std.json.Bad } {
+    let docs = std.json.Cursor.new(data)
+    let .Some(rows) = docs.next_doc()? else { return -1 }
+    if docs.next_doc()? is .Some(_) { return -1 }
+    let count = items
+    while rows.next_elem()? is .Some(row) {
+        if !earlier && boundary(row.field("item")?)? { return 0 }
+        count = count + 1
+        if count >= 4000 { return 0 }
+    }
+    let total = units
+    for b in data {
+        if b < 128 || b >= 192 { total = total + 1 }
+        if b >= 240 { total = total + 1 }
+        if total >= 8388608 { return 0 }
+    }
+    1
+}
+
+@export("mn_history")
+pub fn history(data: [u8], attached_with_more: bool, earlier: bool, pages: u32, items: u32, units: u32) -> i32 {
+    if !attached_with_more || pages >= 15 || items >= 4000 || units >= 8388608 { return 0 }
+    continuation(data, earlier, items, units) ?? -1
+}

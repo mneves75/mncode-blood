@@ -1,0 +1,65 @@
+namespace replay
+
+// Adapter for bench_stream_transcript.ndjson. Reject other ACP traffic rather
+// than skipping updates or treating an arbitrary response as a completed turn.
+priv struct Event {
+    kind: i32 = -1
+    id: str = ""
+    text: str = ""
+}
+
+priv fn decode(line: [u8]) -> Event fails { std.json.Bad } {
+    let stream = std.json.Cursor.new(line)
+    let .Some(doc) = stream.next_doc()? else { return Event {} }
+    if stream.next_doc()? is .Some(_) { return Event {} }
+    let tag = doc.field("type")?.as_str()?
+    if tag == "transcript_start" && doc.field("scenario")?.as_str()? == "dev_replay_bench_stream" {
+        return Event { kind: 6 }
+    }
+    let frame = doc.field("frame")?
+    let kind = frame.field("kind")?.as_str()?
+    let method = frame.field("method")?.as_str()?
+    if tag == "expect_outbound" && kind == "request" && method == "session/prompt" {
+        return Event { kind: 7 }
+    }
+    if tag != "emit_inbound" { return Event {} }
+    if kind == "response" && method == "session/prompt" &&
+       frame.field("result")?.field("stopReason")?.as_str()? == "end_turn" {
+        return Event { kind: 4 }
+    }
+    if kind != "notification" || method != "session/update" { return Event {} }
+    let params = frame.field("params")?
+    if params.field("sessionId")?.as_str()? != "dev-replay-session" { return Event {} }
+    let update = params.field("update")?
+    let name = update.field("sessionUpdate")?.as_str()?
+    if name == "agent_message_chunk" {
+        let content = update.field("content")?
+        if content.field("type")?.as_str()? != "text" { return Event {} }
+        return Event { kind: 1, text: content.field("text")?.as_str()? }
+    }
+    let id = update.field("toolCallId")?.as_str()?
+    let status = update.field("status")?.as_str()?
+    if id == "" { return Event {} }
+    if name == "tool_call" && status == "in_progress" && update.field("kind")?.as_str()? == "execute" {
+        return Event { kind: 2, id: move id, text: update.field("title")?.as_str()? }
+    }
+    if name == "tool_call_update" && status == "completed" {
+        return Event { kind: 3, id: move id, text: update.field("rawOutput")?.as_str()? }
+    }
+    Event {}
+}
+
+// The caller owns both buffers. Return the event kind, with the ID and text
+// in adjacent UTF-8 ranges. Zero is reserved for native runtime traps.
+@export("mn_decode")
+pub fn parse(line: [u8], mut output: [u8], mut id_size: u32, mut size: u32) -> i32 {
+    let event = decode(line) ?? Event {}
+    let id: [u8] = event.id
+    let text: [u8] = event.text
+    if id.len() + text.len() > output.len() || output.len() > 4294967295 { return -1 }
+    for i in 0..id.len() { output[i] = id[i] }
+    for i in 0..text.len() { output[id.len() + i] = text[i] }
+    id_size = id.len().to_u32()
+    size = (id.len() + text.len()).to_u32()
+    event.kind
+}
